@@ -6,3 +6,5 @@
 
 .field-grid.event-inputs{grid-template-columns:1fr 1fr}.field-grid.single-fields{grid-template-columns:1.15fr 1fr 1fr}
 @media(max-width:570px){.field-grid.event-inputs,.field-grid.single-fields{grid-template-columns:1fr 1fr}}
+.result-cards{grid-template-columns:repeat(4,minmax(0,1fr))}.sim-metric.risk-metric{background:#fff8f5;border-color:#f0d8d1}.sim-metric.risk-metric b{color:#b94f40}.legend-line.red{height:0;border-top:2px dashed var(--red)}.strategy-table{min-width:790px}
+@media(max-width:1100px){.result-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}

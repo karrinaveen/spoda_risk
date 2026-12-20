@@ -10,7 +10,7 @@
   const defaultSingle = () => ({ id: uid(), kind: 'single', name: 'Single event', bankroll: 100000, odds: 2, prob: 55 });
   const defaultDouble = () => ({ id: uid(), kind: 'double', name: 'Two-event portfolio', bankroll: 100000, odds1: 2, odds2: 2, prob1: 70, prob2: 70, mode: 'parallel', fixed1: 40, settled: 'win' });
   const defaultTriple = () => ({ id: uid(), kind: 'triple', name: 'Three-event portfolio', bankroll: 100000, odds1: 2, odds2: 2, odds3: 2, prob1: 60, prob2: 60, prob3: 60, mode: 'parallel', fixed1: 20, settled: 'win' });
-  const defaultState = () => ({ portfolios: [defaultSingle(), defaultDouble()], sim: { bankroll: 100000, odds: 2, prob: 55, steps: 100, strategy: 'kelly' }, noteDismissed: false });
+  const defaultState = () => ({ portfolios: [defaultSingle(), defaultDouble()], sim: { bankroll: 100000, odds: 2, prob: 55, steps: 100, ruinThreshold: 50, strategy: 'kelly' }, noteDismissed: false });
   let state;
   try { state = JSON.parse(localStorage.getItem(STORAGE_KEY)) || defaultState(); } catch { state = defaultState(); }
   if (!state.portfolios || !Array.isArray(state.portfolios)) state = defaultState();
@@ -153,8 +153,8 @@
     { key: 'flat', name: 'No bet', f: 0 }
   ].map(s => ({ ...s, growth: logGrowth(p, d, s.f) }));
   let lastSimulation = null;
-  const simInputs = () => ({ bankroll: safeNum($('#sim-bankroll').value, 100000, 1, 1e12), odds: safeNum($('#sim-odds').value, 2, 1.01, 100), prob: safeNum($('#sim-prob').value, 55, 0, 100) / 100, steps: safeNum($('#sim-steps').value, 100, 10, 500), strategy: $('#sim-strategy').value });
-  function applySimInputs() { const s = state.sim || defaultState().sim; $('#sim-bankroll').value = s.bankroll ?? 100000; $('#sim-odds').value = s.odds ?? 2; $('#sim-prob').value = s.prob ?? 55; $('#sim-steps').value = s.steps ?? 100; $('#sim-strategy').value = s.strategy || 'kelly'; }
+  const simInputs = () => ({ bankroll: safeNum($('#sim-bankroll').value, 100000, 1, 1e12), odds: safeNum($('#sim-odds').value, 2, 1.01, 100), prob: safeNum($('#sim-prob').value, 55, 0, 100) / 100, steps: Math.round(safeNum($('#sim-steps').value, 100, 10, 500) / 10) * 10, ruinThreshold: safeNum($('#sim-ruin-threshold').value, 50, 1, 99), strategy: $('#sim-strategy').value });
+  function applySimInputs() { const s = state.sim || defaultState().sim; $('#sim-bankroll').value = s.bankroll ?? 100000; $('#sim-odds').value = s.odds ?? 2; $('#sim-prob').value = s.prob ?? 55; $('#sim-steps').value = s.steps ?? 100; $('#sim-ruin-threshold').value = s.ruinThreshold ?? 50; $('#sim-strategy').value = s.strategy || 'kelly'; }
   function rng(seed) { let t = seed >>> 0; return () => { t += 0x6D2B79F5; let x = t; x = Math.imul(x ^ x >>> 15, x | 1); x ^= x + Math.imul(x ^ x >>> 7, x | 61); return ((x ^ x >>> 14) >>> 0) / 4294967296; }; }
   function runSimulation() {
     const s = simInputs(), fKelly = singleKelly(s.prob, s.odds), strategies = strategyDef(fKelly, s.prob, s.odds), runs = 500, rngNext = rng((Date.now() + Math.floor(Math.random() * 1e9)) >>> 0);
@@ -165,24 +165,26 @@
     for (let r = 0; r < runs; r++) {
       const selectedPath = r < 14;
       const wealth = Object.fromEntries(strategies.map(x => [x.key, 1]));
+      const hitRuin = Object.fromEntries(strategies.map(x => [x.key, false]));
       const paths = selectedPath ? Object.fromEntries(strategies.map(x => [x.key, [1]])) : null;
       for (let t = 1; t <= s.steps; t++) {
         const win = rngNext() < s.prob;
         for (const st of strategies) {
           let factor = win ? 1 + st.f * (s.odds - 1) : 1 - st.f;
           factor = Math.max(1e-9, factor); wealth[st.key] *= factor; sums[st.key][t] += Math.log(wealth[st.key]);
+          if (wealth[st.key] <= s.ruinThreshold / 100) hitRuin[st.key] = true;
           if (paths) paths[st.key].push(wealth[st.key]);
         }
       }
-      for (const st of strategies) { endings[st.key].push(wealth[st.key]); if (wealth[st.key] < 1) ruin[st.key]++; if (paths) sample[st.key].push(paths[st.key]); }
+      for (const st of strategies) { endings[st.key].push(wealth[st.key]); if (hitRuin[st.key]) ruin[st.key]++; if (paths) sample[st.key].push(paths[st.key]); }
     }
-    for (const st of strategies) { endings[st.key].sort((a,b) => a-b); st.median = endings[st.key][Math.floor(runs / 2)] * s.bankroll; st.under = ruin[st.key] / runs; st.simGrowth = (sums[st.key][s.steps] / runs) / s.steps; st.meanLogs = sums[st.key].map(x => x / runs); }
+    for (const st of strategies) { endings[st.key].sort((a,b) => a-b); st.median = endings[st.key][Math.floor(runs / 2)] * s.bankroll; st.under = endings[st.key].filter(x => x < 1).length / runs; st.ruinCount = ruin[st.key]; st.ruinRate = st.ruinCount / runs; st.simGrowth = (sums[st.key][s.steps] / runs) / s.steps; st.meanLogs = sums[st.key].map(x => x / runs); }
     lastSimulation = { ...s, runs, strategies, sample, fKelly };
     $('#sim-hero-fraction').textContent = pct(fKelly);
     $('#chart-title').textContent = `${strategies.find(x => x.key === s.strategy)?.name || 'Full Kelly'} · sample paths`;
     const selected = strategies.find(x => x.key === s.strategy) || strategies[0];
-    $('#sim-summary').innerHTML = `<div class="sim-metric highlight"><span>THEORETICAL KELLY FRACTION</span><b>${pct(fKelly)}</b><small>optimal rate-of-growth stake</small></div><div class="sim-metric"><span>MEDIAN ENDING BANKROLL</span><b>${money(selected.median)}</b><small>${selected.name} · ${runs} paths</small></div><div class="sim-metric"><span>PATHS BELOW START</span><b>${pct(selected.under, 0)}</b><small>after ${s.steps} bets · selected strategy</small></div>`;
-    $('#strategy-rows').innerHTML = strategies.map(st => `<tr class="${st.isKelly ? 'best' : ''}"><td>${st.name}${st.isKelly ? '<span class="kelly-tag">KELLY</span>' : ''}</td><td class="mono">${pct(st.f)}</td><td class="mono">${st.growth.toFixed(5)}</td><td class="mono">${st.simGrowth.toFixed(5)}</td><td class="mono">${money(st.median)}</td></tr>`).join('');
+    $('#sim-summary').innerHTML = `<div class="sim-metric highlight"><span>THEORETICAL KELLY FRACTION</span><b>${pct(fKelly)}</b><small>optimal rate-of-growth stake</small></div><div class="sim-metric"><span>MEDIAN ENDING BANKROLL</span><b>${money(selected.median)}</b><small>${selected.name} · ${runs} paths</small></div><div class="sim-metric"><span>FINISH BELOW START</span><b>${pct(selected.under, 0)}</b><small>after ${s.steps} bets · selected strategy</small></div><div class="sim-metric risk-metric"><span>RUIN RATE</span><b>${pct(selected.ruinRate, 1)}</b><small>${selected.ruinCount} / ${runs} paths hit ${pct(s.ruinThreshold, 0)} of start</small></div>`;
+    $('#strategy-rows').innerHTML = strategies.map(st => `<tr class="${st.isKelly ? 'best' : ''}"><td>${st.name}${st.isKelly ? '<span class="kelly-tag">KELLY</span>' : ''}</td><td class="mono">${pct(st.f)}</td><td class="mono">${st.growth.toFixed(5)}</td><td class="mono">${st.simGrowth.toFixed(5)}</td><td class="mono">${money(st.median)}</td><td class="mono">${pct(st.ruinRate, 1)}</td></tr>`).join('');
     save(); drawCurrentChart();
   }
   function drawCurrentChart() {
@@ -194,6 +196,7 @@
     const w = rect.width, h = rect.height, pad = { l: 49, r: 12, t: 12, b: 27 }, pw = w - pad.l - pad.r, ph = h - pad.t - pad.b;
     const s = lastSimulation, selected = s.strategy, strat = s.strategies.find(x => x.key === selected) || s.strategies[0], paths = s.sample[selected] || [];
     const logs = paths.flat().map(Math.log).filter(Number.isFinite).concat(strat.meanLogs.map(x => x));
+    logs.push(Math.log(s.ruinThreshold / 100));
     let low = Math.min(-.2, ...logs), high = Math.max(.25, ...logs); if (high - low < .5) { low -= .25; high += .25; }
     low = Math.min(low, -0.08); high = Math.max(high, .12);
     const x = t => pad.l + (t / s.steps) * pw;
@@ -209,6 +212,7 @@
     const zeroY = y(0); ctx.strokeStyle = '#c9d5d0'; ctx.setLineDash([4,4]); ctx.beginPath(); ctx.moveTo(pad.l, zeroY); ctx.lineTo(w-pad.r, zeroY); ctx.stroke(); ctx.setLineDash([]);
     ctx.strokeStyle = 'rgba(130,146,143,.27)'; ctx.lineWidth = 1;
     for (const path of paths) { ctx.beginPath(); path.forEach((wealth,i) => { const xx=x(i), yy=y(Math.log(Math.max(1e-12,wealth))); if (i===0) ctx.moveTo(xx,yy); else ctx.lineTo(xx,yy); }); ctx.stroke(); }
+    const ruinY = y(Math.log(s.ruinThreshold / 100)); ctx.strokeStyle = 'rgba(220,102,84,.8)'; ctx.lineWidth = 1.5; ctx.setLineDash([5,4]); ctx.beginPath(); ctx.moveTo(pad.l,ruinY); ctx.lineTo(w-pad.r,ruinY); ctx.stroke(); ctx.setLineDash([]);
     const expected = strat.growth;
     ctx.strokeStyle = '#258b84'; ctx.lineWidth = 2.5; ctx.beginPath();
     for (let i=0;i<=s.steps;i++){const xx=x(i), yy=y(expected*i);if(i===0)ctx.moveTo(xx,yy);else ctx.lineTo(xx,yy);}ctx.stroke();
@@ -216,7 +220,7 @@
     ctx.save(); ctx.translate(12,pad.t+ph/2); ctx.rotate(-Math.PI/2); ctx.fillStyle='#8c9996';ctx.textAlign='center';ctx.fillText('BANKROLL MULTIPLE · LOG SCALE',0,0);ctx.restore();
   }
   $('#sim-prob').addEventListener('input', e => { const input=e.target; if(input.value==='')return; const raw=Number(input.value);if(Number.isFinite(raw)){const bounded=clamp(raw,0,100);if(raw!==bounded)input.value=bounded;} });
-  ['sim-bankroll','sim-odds','sim-prob','sim-steps','sim-strategy'].forEach(id => $(`#${id}`).addEventListener('change', e => { const s=simInputs();$('#sim-bankroll').value=s.bankroll;$('#sim-odds').value=s.odds;$('#sim-prob').value=s.prob*100;$('#sim-steps').value=s.steps;state.sim={bankroll:s.bankroll,odds:s.odds,prob:s.prob*100,steps:s.steps,strategy:s.strategy};save();runSimulation(); }));
+  ['sim-bankroll','sim-odds','sim-prob','sim-steps','sim-ruin-threshold','sim-strategy'].forEach(id => $(`#${id}`).addEventListener('change', e => { const s=simInputs();$('#sim-bankroll').value=s.bankroll;$('#sim-odds').value=s.odds;$('#sim-prob').value=s.prob*100;$('#sim-steps').value=s.steps;$('#sim-ruin-threshold').value=s.ruinThreshold;state.sim={bankroll:s.bankroll,odds:s.odds,prob:s.prob*100,steps:s.steps,ruinThreshold:s.ruinThreshold,strategy:s.strategy};save();runSimulation(); }));
   $('#run-simulation').addEventListener('click', () => { runSimulation(); toast('500 paths simulated'); });
   window.addEventListener('resize', drawCurrentChart);
   applySimInputs(); renderCards(); runSimulation();

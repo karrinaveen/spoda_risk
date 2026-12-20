@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700;800&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=kelly-engine-tests">
+  <link rel="stylesheet" href="styles.css?v=sim-ruin-rate">
 </head>
 <body>
   <div class="app-shell">
@@ -88,9 +88,10 @@
             <div class="panel-heading"><div><span class="eyebrow small">SET THE MATCH</span><h2>Simulation inputs</h2></div><span class="panel-number">01</span></div>
             <div class="input-grid">
               <label>Starting bankroll <span class="input-wrap"><i>₹</i><input id="sim-bankroll" type="number" min="1" step="1000" value="100000"></span></label>
-              <label>Decimal odds <span class="input-wrap"><input id="sim-odds" type="number" min="1.01" max="1000" step="0.01" value="2.00"><i class="input-suffix">×</i></span></label>
+              <label>Decimal odds <span class="input-wrap"><input id="sim-odds" type="number" min="1.01" max="100" step="0.01" value="2.00"><i class="input-suffix">×</i></span></label>
               <label>Your win probability <span class="input-wrap"><input id="sim-prob" type="number" min="0" max="100" step="0.1" value="55"><i class="input-suffix">%</i></span></label>
               <label>Trials per path <span class="input-wrap"><input id="sim-steps" type="number" min="10" max="500" step="10" value="100"><i class="input-suffix">bets</i></span></label>
+              <label>Ruin threshold <span class="input-wrap"><input id="sim-ruin-threshold" type="number" min="1" max="99" step="1" value="50"><i class="input-suffix">% of start</i></span></label>
             </div>
             <div class="input-divider"></div>
             <div class="panel-heading compact"><div><span class="eyebrow small">PATH DISPLAY</span><h3>Sample bankroll paths</h3></div></div>
@@ -100,21 +101,21 @@
           </section>
           <section class="sim-results">
             <div class="chart-panel panel">
-              <div class="chart-title-row"><div><span class="eyebrow small">PATH VIEW</span><h2 id="chart-title">Full Kelly · sample paths</h2></div><div class="chart-legend"><span><i class="legend-line teal"></i>Mean log wealth</span><span><i class="legend-line grey"></i>Sample paths</span></div></div>
+              <div class="chart-title-row"><div><span class="eyebrow small">PATH VIEW</span><h2 id="chart-title">Full Kelly · sample paths</h2></div><div class="chart-legend"><span><i class="legend-line teal"></i>Theoretical mean log wealth</span><span><i class="legend-line grey"></i>Sample paths</span><span><i class="legend-line red"></i>Ruin threshold</span></div></div>
               <div class="chart-wrap"><canvas id="simulation-chart" aria-label="Monte Carlo simulated bankroll paths chart"></canvas><div class="chart-tooltip hidden" id="chart-tooltip"></div></div>
               <div class="chart-xlabel"><span>START</span><span>NUMBER OF BETS</span></div>
             </div>
             <div class="result-cards" id="sim-summary"></div>
-            <div class="comparison-panel panel"><div class="comparison-head"><div><span class="eyebrow small">STRATEGY COMPARISON</span><h2>Which rule grows fastest?</h2></div><span class="same-paths">SAME OUTCOMES · 500 PATHS</span></div><div class="strategy-table-wrap"><table class="strategy-table"><thead><tr><th>Stake rule</th><th>Stake fraction</th><th>Theoretical log growth / bet</th><th>Simulated / bet</th><th>Median ending bankroll</th></tr></thead><tbody id="strategy-rows"></tbody></table></div><p class="table-note">Log growth is measured per bet. The theoretical column is the model expectation; the simulation varies from run to run.</p></div>
+            <div class="comparison-panel panel"><div class="comparison-head"><div><span class="eyebrow small">STRATEGY COMPARISON</span><h2>Which rule grows fastest?</h2></div><span class="same-paths">SAME OUTCOMES · 500 PATHS</span></div><div class="strategy-table-wrap"><table class="strategy-table"><thead><tr><th>Stake rule</th><th>Stake fraction</th><th>Theoretical log growth / bet</th><th>Simulated / bet</th><th>Median ending bankroll</th><th>Ruin rate</th></tr></thead><tbody id="strategy-rows"></tbody></table></div><p class="table-note">Ruin means a path reaches the chosen threshold at any point. “Finish below start” is a separate end-of-run outcome. Log growth is measured per bet; simulation estimates vary from run to run.</p></div>
           </section>
         </div>
-        <section class="simulation-explainer"><div class="explainer-step"><span>01</span><div><b>Same edge, repeated</b><p>The win chance and odds stay fixed for every simulated bet.</p></div></div><div class="explainer-arrow">→</div><div class="explainer-step"><span>02</span><div><b>Stake rules diverge</b><p>Smaller stakes grow more slowly; oversized stakes risk compounding losses.</p></div></div><div class="explainer-arrow">→</div><div class="explainer-step"><span>03</span><div><b>Compare log growth</b><p>For repeated bets, expected log wealth adds over time.</p></div></div></section>
+        <section class="simulation-explainer"><div class="explainer-step"><span>01</span><div><b>Same edge, repeated</b><p>The win chance and odds stay fixed for every simulated bet.</p></div></div><div class="explainer-arrow">→</div><div class="explainer-step"><span>02</span><div><b>Ruin is a threshold</b><p>We count a path as ruined if it ever falls to the selected fraction of starting bankroll.</p></div></div><div class="explainer-arrow">→</div><div class="explainer-step"><span>03</span><div><b>Compare log growth</b><p>For repeated bets, expected log wealth adds over time.</p></div></div></section>
         <footer class="page-footer"><span>SPODA RISK <i>·</i> KELLY LAB</span><span>Illustrative model <i>·</i> No live odds</span></footer>
       </section>
     </main>
   </div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <script src="engine.js?v=kelly-engine-tests"></script>
-  <script src="app.js?v=kelly-engine-tests"></script>
+  <script src="app.js?v=sim-ruin-rate"></script>
 </body>
 </html>
