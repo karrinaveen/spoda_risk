@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b1b28">
+  <meta name="description" content="An interactive cricket betting laboratory for Kelly sizing and long-run growth simulations.">
+  <title>Kelly Lab — Spoda Risk</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700;800&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="#calculator" aria-label="Spoda Risk Kelly Lab home">
+        <span class="brand-mark">S<span>·</span></span>
+        <span class="brand-name">SPODA <b>RISK</b></span>
+      </a>
+      <div class="side-caption">KELLY LAB <span>01 / 02</span></div>
+      <nav class="side-nav" aria-label="Main navigation">
+        <button class="nav-item active" data-page="calculator" aria-current="page">
+          <span class="nav-index">01</span><span class="nav-icon">⌁</span>
+          <span class="nav-copy"><b>Kelly calculator</b><small>Size the portfolio</small></span>
+          <span class="nav-arrow">↗</span>
+        </button>
+        <button class="nav-item" data-page="simulation">
+          <span class="nav-index">02</span><span class="nav-icon">⌇</span>
+          <span class="nav-copy"><b>Growth simulator</b><small>See the long run</small></span>
+          <span class="nav-arrow">↗</span>
+        </button>
+      </nav>
+      <div class="side-spacer"></div>
+      <div class="sidebar-note">
+        <span class="live-dot"></span> EDUCATIONAL MODEL
+        <p>One bankroll. Probabilities are your estimates. Results depend on the model.</p>
+      </div>
+      <a class="paper-link" href="https://github.com/karrinaveen/spoda_risk/blob/main/kelly/kelly_binary_white_paper.pdf" target="_blank" rel="noreferrer">Read the white paper <span>↗</span></a>
+    </aside>
+
+    <main class="main-area">
+      <header class="topbar">
+        <div class="crumb"><span>SPODA RISK</span><i>/</i><b id="crumb-current">KELLY CALCULATOR</b></div>
+        <div class="top-actions"><span class="demo-tag"><span></span> INTERACTIVE DEMO</span><button class="reset-all" id="reset-workspace" title="Restore the example calculator cards and simulation settings">Reset workspace <span>↺</span></button></div>
+      </header>
+
+      <section class="page active" id="calculator-page">
+        <div class="hero-row">
+          <div>
+            <div class="eyebrow"><span>PORTFOLIO SIZING</span><span class="eyebrow-line"></span><span>01</span></div>
+            <h1>Put the bankroll<br><em>to work.</em></h1>
+            <p class="hero-sub">Build a few betting scenarios. See how odds, your probability estimate, and open exposure shape the Kelly stake.</p>
+          </div>
+          <div class="hero-art" aria-hidden="true">
+            <div class="orbit orbit-one"></div><div class="orbit orbit-two"></div><div class="pitch"><div class="pitch-line"></div><div class="pitch-ball">●</div></div>
+            <span class="art-label art-label-a">PRICE</span><span class="art-label art-label-b">PROBABILITY</span><span class="art-label art-label-c">BANKROLL</span>
+            <div class="art-number">K<span>·</span></div>
+          </div>
+        </div>
+
+        <div class="section-head calculator-head">
+          <div><div class="eyebrow small"><span>YOUR WORKSPACE</span></div><h2>Calculations <span id="portfolio-count" class="count-pill">02</span></h2></div>
+          <div class="head-actions"><div class="add-menu-wrap"><button class="primary-button" id="add-portfolio"><span>＋</span> Add calculation</button><div id="add-menu" class="add-menu hidden"><button data-add="single"><span class="menu-symbol">◉</span><span><b>Single event</b><small>One binary outcome</small></span></button><button data-add="double"><span class="menu-symbol">◌</span><span><b>Two events</b><small>Parallel, staggered, or sequential</small></span></button></div></div></div>
+        </div>
+        <div class="workspace-note"><span class="note-icon">i</span><span>Each card is a separate example. Stakes inside a two-event card are optimized together against one starting bankroll.</span><button id="dismiss-note" aria-label="Dismiss note">×</button></div>
+        <div class="portfolio-list" id="portfolio-list"></div>
+        <div class="add-cta" id="add-cta"><span class="cta-plus">＋</span><div><b>Try another setup</b><small>Add a single match or a two-event portfolio to compare.</small></div><button class="text-button" id="add-bottom">Add example <span>↗</span></button></div>
+
+        <section class="insight-strip">
+          <div class="insight-mark">↗</div><div><span class="eyebrow small">THE KELLY IDEA</span><h3>Maximize the expected log of final wealth.</h3><p>A portfolio stake is chosen by looking across every possible match outcome—not by maximizing the expected cash payout alone.</p></div>
+          <div class="insight-formula"><span>OBJECTIVE</span><strong>E[ log W<sub>final</sub> ]</strong><small>one portfolio · every joint state</small></div>
+        </section>
+        <footer class="page-footer"><span>SPODA RISK <i>·</i> KELLY LAB</span><span>Illustrative model <i>·</i> No live odds</span></footer>
+      </section>
+
+      <section class="page" id="simulation-page">
+        <div class="hero-row sim-hero">
+          <div>
+            <div class="eyebrow"><span>MONTE CARLO</span><span class="eyebrow-line"></span><span>02</span></div>
+            <h1>Growth is a<br><em>long game.</em></h1>
+            <p class="hero-sub">Replay the same stream of match results across different stake rules. Watch growth compound—and see what volatility feels like.</p>
+          </div>
+          <div class="sim-hero-stat"><div class="sim-stat-top"><span class="live-dot"></span> THEORETICAL OPTIMUM</div><strong id="sim-hero-fraction">10.0%</strong><span>of bankroll per bet</span><div class="stat-rule"></div><small>Kelly maximizes expected log growth<br>when the input model is correct.</small></div>
+        </div>
+        <div class="sim-layout">
+          <section class="sim-controls panel">
+            <div class="panel-heading"><div><span class="eyebrow small">SET THE MATCH</span><h2>Simulation inputs</h2></div><span class="panel-number">01</span></div>
+            <div class="input-grid">
+              <label>Starting bankroll <span class="input-wrap"><i>₹</i><input id="sim-bankroll" type="number" min="1" step="1000" value="100000"></span></label>
+              <label>Decimal odds <span class="input-wrap"><input id="sim-odds" type="number" min="1.01" max="1000" step="0.01" value="2.00"><i class="input-suffix">×</i></span></label>
+              <label>Your win probability <span class="input-wrap"><input id="sim-prob" type="number" min="0" max="100" step="0.1" value="55"><i class="input-suffix">%</i></span></label>
+              <label>Trials per path <span class="input-wrap"><input id="sim-steps" type="number" min="10" max="500" step="10" value="100"><i class="input-suffix">bets</i></span></label>
+            </div>
+            <div class="input-divider"></div>
+            <div class="panel-heading compact"><div><span class="eyebrow small">PATH DISPLAY</span><h3>Sample bankroll paths</h3></div></div>
+            <label class="select-label">Strategy shown in the chart<select id="sim-strategy"><option value="kelly">Full Kelly</option><option value="half">Half Kelly</option><option value="quarter">Quarter Kelly</option><option value="over">1.5× Kelly (overbet)</option></select></label>
+            <button class="primary-button run-button" id="run-simulation"><span>▶</span> Run 500 Monte Carlo paths</button>
+            <p class="microcopy">All strategies receive the same simulated win/loss sequence for a fair comparison.</p>
+          </section>
+          <section class="sim-results">
+            <div class="chart-panel panel">
+              <div class="chart-title-row"><div><span class="eyebrow small">PATH VIEW</span><h2 id="chart-title">Full Kelly · sample paths</h2></div><div class="chart-legend"><span><i class="legend-line teal"></i>Mean log wealth</span><span><i class="legend-line grey"></i>Sample paths</span></div></div>
+              <div class="chart-wrap"><canvas id="simulation-chart" aria-label="Monte Carlo simulated bankroll paths chart"></canvas><div class="chart-tooltip hidden" id="chart-tooltip"></div></div>
+              <div class="chart-xlabel"><span>START</span><span>NUMBER OF BETS</span><span id="chart-step-end">100</span></div>
+            </div>
+            <div class="result-cards" id="sim-summary"></div>
+            <div class="comparison-panel panel"><div class="comparison-head"><div><span class="eyebrow small">STRATEGY COMPARISON</span><h2>Which rule grows fastest?</h2></div><span class="same-paths">SAME OUTCOMES · 500 PATHS</span></div><div class="strategy-table-wrap"><table class="strategy-table"><thead><tr><th>Stake rule</th><th>Stake fraction</th><th>Theoretical log growth / bet</th><th>Simulated / bet</th><th>Median ending bankroll</th></tr></thead><tbody id="strategy-rows"></tbody></table></div><p class="table-note">Log growth is measured per bet. The theoretical column is the model expectation; the simulation varies from run to run.</p></div>
+          </section>
+        </div>
+        <section class="simulation-explainer"><div class="explainer-step"><span>01</span><div><b>Same edge, repeated</b><p>The win chance and odds stay fixed for every simulated bet.</p></div></div><div class="explainer-arrow">→</div><div class="explainer-step"><span>02</span><div><b>Stake rules diverge</b><p>Smaller stakes grow more slowly; oversized stakes risk compounding losses.</p></div></div><div class="explainer-arrow">→</div><div class="explainer-step"><span>03</span><div><b>Compare log growth</b><p>For repeated bets, expected log wealth adds over time.</p></div></div></section>
+        <footer class="page-footer"><span>SPODA RISK <i>·</i> KELLY LAB</span><span>Illustrative model <i>·</i> No live odds</span></footer>
+      </section>
+    </main>
+  </div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="app.js"></script>
+</body>
+</html>

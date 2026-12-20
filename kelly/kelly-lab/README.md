@@ -1,0 +1,28 @@
+# Spoda Risk Kelly Lab
+
+An interactive, static teaching tool for binary-event Kelly sizing and repeated-bet growth. It is designed for internal discussion and illustration, not for generating production betting recommendations.
+
+## Open locally
+
+Open `index.html` in a modern browser. The app has no build step or third-party runtime dependencies. Calculator inputs and simulation settings are saved in browser local storage; use **Reset workspace** to restore the starter examples.
+
+## Calculator
+
+- Add as many independent examples as you want, with single-event and two-event cards.
+- Duplicate, remove, or recalculate a card without affecting the others.
+- For one event, the binary Kelly stake fraction is `max(0, (p d - 1) / (d - 1))`, where `p` is the bettor's win probability and `d` is decimal odds.
+- For two parallel bets, a grid-seeded numerical refinement maximizes expected log final wealth across the four independent joint states, subject to nonnegative stakes and total stakes no greater than the starting bankroll.
+- For staggered entry, event one remains open at its entered stake while the optimizer sizes event two against both outcomes.
+- For sequential entry after settlement, the second event uses the single-event Kelly fraction of the updated bankroll.
+
+All probabilities are user estimates. Odds are decimal and do not include commission, taxes, limits, or execution slippage. Two-event results currently assume independent binary outcomes. The first event remains open until settlement in the binary model.
+
+## Simulation
+
+The Monte Carlo panel runs 500 paths using a fixed probability and price, then compares full Kelly, half Kelly, quarter Kelly, 1.5× Kelly (capped at 98%), and no bet. All strategies see the same simulated outcomes. The table reports expected log growth from the model and the simulated average; the path chart shows sample bankroll paths on a log scale.
+
+The full Kelly fraction maximizes expected log growth under the stated repeated-bet assumptions. Individual paths can differ sharply, and smaller stakes can have lower drawdowns at the cost of lower expected log growth.
+
+## GitHub Pages
+
+The workflow at `.github/workflows/deploy-kelly-lab.yml` publishes this folder as a public static site from `main`. There is no password or access control. The page and its source are public.
