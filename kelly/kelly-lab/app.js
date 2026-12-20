@@ -202,7 +202,7 @@
   function applySimInputs() { const s = state.sim || defaultState().sim; $('#sim-bankroll').value = s.bankroll ?? 100000; $('#sim-odds').value = s.odds ?? 2; $('#sim-prob').value = s.prob ?? 55; $('#sim-steps').value = s.steps ?? 100; $('#sim-strategy').value = s.strategy || 'kelly'; }
   function rng(seed) { let t = seed >>> 0; return () => { t += 0x6D2B79F5; let x = t; x = Math.imul(x ^ x >>> 15, x | 1); x ^= x + Math.imul(x ^ x >>> 7, x | 61); return ((x ^ x >>> 14) >>> 0) / 4294967296; }; }
   function runSimulation() {
-    const s = simInputs(), fKelly = singleKelly(s.prob, s.odds), strategies = strategyDef(fKelly, s.prob, s.odds), runs = 500, rngNext = rng(204516 + Math.round(s.prob * 1000) + Math.round(s.odds * 100));
+    const s = simInputs(), fKelly = singleKelly(s.prob, s.odds), strategies = strategyDef(fKelly, s.prob, s.odds), runs = 500, rngNext = rng((Date.now() + Math.floor(Math.random() * 1e9)) >>> 0);
     const sums = Object.fromEntries(strategies.map(x => [x.key, new Array(s.steps + 1).fill(0)]));
     const endings = Object.fromEntries(strategies.map(x => [x.key, []]));
     const sample = Object.fromEntries(strategies.map(x => [x.key, []]));
@@ -225,7 +225,6 @@
     lastSimulation = { ...s, runs, strategies, sample, fKelly };
     $('#sim-hero-fraction').textContent = pct(fKelly);
     $('#chart-title').textContent = `${strategies.find(x => x.key === s.strategy)?.name || 'Full Kelly'} · sample paths`;
-    $('#chart-step-end').textContent = String(s.steps);
     const selected = strategies.find(x => x.key === s.strategy) || strategies[0];
     $('#sim-summary').innerHTML = `<div class="sim-metric highlight"><span>THEORETICAL KELLY FRACTION</span><b>${pct(fKelly)}</b><small>optimal rate-of-growth stake</small></div><div class="sim-metric"><span>MEDIAN ENDING BANKROLL</span><b>${money(selected.median)}</b><small>${selected.name} · ${runs} paths</small></div><div class="sim-metric"><span>PATHS BELOW START</span><b>${pct(selected.under, 0)}</b><small>after ${s.steps} bets · selected strategy</small></div>`;
     $('#strategy-rows').innerHTML = strategies.map(st => `<tr class="${st.isKelly ? 'best' : ''}"><td>${st.name}${st.isKelly ? '<span class="kelly-tag">KELLY</span>' : ''}</td><td class="mono">${pct(st.f)}</td><td class="mono">${st.growth.toFixed(5)}</td><td class="mono">${st.simGrowth.toFixed(5)}</td><td class="mono">${money(st.median)}</td></tr>`).join('');
