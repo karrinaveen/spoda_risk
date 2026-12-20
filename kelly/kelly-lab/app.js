@@ -131,7 +131,7 @@
       return { mask, prob, wealth:startingBank * wealthForState(subset, fractions, mask), name:Array.from({length:subset.length}, (_,i)=>(mask&(1<<i))?'W':'L').join(' / ') };
     });
     const stateTiles = states => `<div class="state-mini-grid event-states">${states.map(s => `<div class="state-mini ${s.mask === 0 ? 'loss' : ''}"><span>${s.name} · ${pct(s.prob, 0)}</span><b>${money(s.wealth)}</b></div>`).join('')}</div>`;
-    const fractionsText = fractions => fractions.map(pct).join(' <span>+</span> ');
+    const fractionsText = fractions => fractions.map(f => pct(f)).join(' <span>+</span> ');
     const stakesText = (subset, fractions, startingBank) => subset.map((e,i)=>`${money(startingBank*fractions[i])} · ${escapeHtml(e.selection)}`).join(' <span class="stake-separator">/</span> ');
     if (mode === 'sequential') {
       const won = p.settled !== 'loss', updatedBank = bank * (won ? 1 + fixed1 * (events[0].d - 1) : 1 - fixed1), remaining = events.slice(1), optimized = optimizePortfolio(remaining), fractions = optimized.fractions;
