@@ -8,14 +8,14 @@ Open `index.html` in a modern browser. The app has no build step or third-party 
 
 ## Calculator
 
-- Add as many independent examples as you want, with single-event and two-event cards.
+- Add as many independent examples as you want, with single-event, two-event, and three-event cards.
 - Duplicate, remove, or recalculate a card without affecting the others.
 - For one event, the binary Kelly stake fraction is `max(0, (p d - 1) / (d - 1))`, where `p` is the bettor's win probability and `d` is decimal odds.
-- For two parallel bets, a grid-seeded numerical refinement maximizes expected log final wealth across the four independent joint states, subject to nonnegative stakes and total stakes no greater than the starting bankroll.
-- For staggered entry, event one remains open at its entered stake while the optimizer sizes event two against both outcomes.
-- For sequential entry after settlement, the second event uses the single-event Kelly fraction of the updated bankroll.
+- For two or three parallel bets, a grid-seeded numerical refinement maximizes expected log final wealth across all independent joint states, subject to nonnegative stakes and total stakes no greater than the starting bankroll.
+- For staggered entry, event one remains open at its entered stake while the optimizer sizes the remaining event portfolio against each possible outcome of that open bet.
+- For sequential entry after settlement, the first result updates bankroll; Kelly then sizes the remaining event portfolio from updated cash.
 
-All probabilities are user estimates. Odds are decimal and do not include commission, taxes, limits, or execution slippage. Two-event results currently assume independent binary outcomes. The first event remains open until settlement in the binary model.
+All probabilities are user estimates constrained to 0–100%. Odds are decimal and do not include commission, taxes, limits, or execution slippage. Multi-event results assume independent binary outcomes. Each event remains open until settlement in the binary model.
 
 ## Simulation
 

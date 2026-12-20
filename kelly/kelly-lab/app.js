@@ -8,14 +8,15 @@
   const uid = () => (window.crypto && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`);
 
   const defaultSingle = () => ({ id: uid(), kind: 'single', name: 'Single event', market: 'Mumbai Indians vs Chennai Super Kings', selection: 'Mumbai Indians win', bankroll: 100000, odds: 2, prob: 55 });
-  const defaultDouble = () => ({ id: uid(), kind: 'double', name: 'Two-event portfolio', market1: 'Mumbai Indians vs Chennai Super Kings', market2: 'RCB vs Kolkata Knight Riders', selection1: 'Mumbai Indians win', selection2: 'RCB win', bankroll: 100000, odds1: 2, odds2: 2, prob1: 70, prob2: 70, mode: 'parallel', fixed1: 40, settled: 'win' });
+  const defaultDouble = () => ({ id: uid(), kind: 'double', name: 'Two-event portfolio', selection1: 'Mumbai Indians win', selection2: 'RCB win', bankroll: 100000, odds1: 2, odds2: 2, prob1: 70, prob2: 70, mode: 'parallel', fixed1: 40, settled: 'win' });
+  const defaultTriple = () => ({ id: uid(), kind: 'triple', name: 'Three-event portfolio', selection1: 'Mumbai Indians win', selection2: 'RCB win', selection3: 'Sunrisers Hyderabad win', bankroll: 100000, odds1: 2, odds2: 2, odds3: 2, prob1: 60, prob2: 60, prob3: 60, mode: 'parallel', fixed1: 20, settled: 'win' });
   const defaultState = () => ({ portfolios: [defaultSingle(), defaultDouble()], sim: { bankroll: 100000, odds: 2, prob: 55, steps: 100, strategy: 'kelly' }, noteDismissed: false });
   let state;
   try { state = JSON.parse(localStorage.getItem(STORAGE_KEY)) || defaultState(); } catch { state = defaultState(); }
   if (!state.portfolios || !Array.isArray(state.portfolios)) state = defaultState();
   state.portfolios.forEach(p => {
     if (!p.id) p.id = uid();
-    if (p.kind === 'double') Object.assign(p, { mode: p.mode || 'parallel', fixed1: p.fixed1 ?? 40, settled: p.settled || 'win', market1: p.market1 || 'Mumbai Indians vs Chennai Super Kings', market2: p.market2 || 'RCB vs Kolkata Knight Riders', selection1: p.selection1 || 'Mumbai Indians win', selection2: p.selection2 || 'RCB win' });
+    if (p.kind === 'double' || p.kind === 'triple') Object.assign(p, { mode: p.mode || 'parallel', fixed1: p.fixed1 ?? 40, settled: p.settled || 'win' });
   });
 
   const $ = (sel, root = document) => root.querySelector(sel);
@@ -29,48 +30,57 @@
   const getP = (p, key, fallback, lo, hi) => safeNum(p[key], fallback, lo, hi);
   const singleKelly = (p, d) => Math.max(0, Math.min(1, (p * d - 1) / (d - 1)));
   const logGrowth = (p, d, f) => (p > 0 ? p * Math.log(Math.max(1e-12, 1 + f * (d - 1))) : 0) + (p < 1 ? (1 - p) * Math.log(Math.max(1e-12, 1 - f)) : 0);
-  const stateWealth = (f1, f2, d1, d2, win1, win2) => 1 + f1 * (win1 ? d1 - 1 : -1) + f2 * (win2 ? d2 - 1 : -1);
+  const wealthForState = (events, fractions, mask) => 1 + events.reduce((sum, event, i) => sum + fractions[i] * ((mask & (1 << i)) ? event.d - 1 : -1), 0);
 
-  // A deterministic, grid-seeded refinement of the concave expected-log objective.
-  // Comparing boundaries and the zero-stake point keeps the solution valid at corners.
-  function optimizeTwo(p1, d1, p2, d2, f1Fixed = null) {
-    const objective = (f1, f2) => {
-      if (f1 < -1e-10 || f2 < -1e-10 || f1 + f2 > 1 + 1e-10) return -Infinity;
-      let v = 0;
-      for (const [w1, a] of [[true, p1], [false, 1 - p1]]) for (const [w2, b] of [[true, p2], [false, 1 - p2]]) {
-        const prob = a * b;
-        if (prob > 0) {
-          const wealth = stateWealth(f1, f2, d1, d2, w1, w2);
-          if (wealth <= 0) return -Infinity;
-          v += prob * Math.log(wealth);
-        }
+  // Deterministic grid-seeded refinement of a concave expected-log objective.
+  // It handles two/three events, fixed open exposure, and simplex boundaries.
+  function optimizePortfolio(events, fixed = []) {
+    const nEvents = events.length, fractions = new Array(nEvents).fill(0), free = [];
+    for (let i = 0; i < nEvents; i++) {
+      if (Number.isFinite(fixed[i])) fractions[i] = clamp(fixed[i], 0, 1);
+      else free.push(i);
+    }
+    const objective = candidate => {
+      if (candidate.some(x => x < -1e-10) || candidate.reduce((a,b) => a+b, 0) > 1 + 1e-10) return -Infinity;
+      let total = 0;
+      for (let mask = 0; mask < (1 << nEvents); mask++) {
+        let prob = 1;
+        for (let i = 0; i < nEvents; i++) prob *= (mask & (1 << i)) ? events[i].p : 1 - events[i].p;
+        if (prob <= 0) continue;
+        const wealth = wealthForState(events, candidate, mask);
+        if (wealth <= 0) return -Infinity;
+        total += prob * Math.log(wealth);
       }
-      return v;
+      return total;
     };
-    if (f1Fixed !== null) {
-      const f1 = clamp(f1Fixed, 0, 1), max2 = 1 - f1, n = 120;
-      let best = { x: 0, value: objective(f1, 0) };
-      for (let i = 0; i <= n; i++) { const x = max2 * i / n, v = objective(f1, x); if (v > best.value) best = { x, value: v }; }
-      let step = max2 / n;
-      for (let k = 0; k < 8; k++) { const center = best.x; step /= 5; for (let i = -5; i <= 5; i++) { const x = clamp(center + i * step, 0, max2), v = objective(f1, x); if (v > best.value) best = { x, value: v }; } }
-      return { f1, f2: best.x, objective: best.value };
+    let best = { fractions: [...fractions], value: objective(fractions) };
+    if (free.length === 1) {
+      const index = free[0], available = Math.max(0, 1 - fractions.reduce((a,b)=>a+b,0)), n = 140;
+      for (let i = 0; i <= n; i++) { const candidate = [...fractions]; candidate[index] = available * i / n; const value = objective(candidate); if (value > best.value) best = { fractions: candidate, value }; }
+      let step = available / n;
+      for (let k = 0; k < 8; k++) { step /= 5; const center = best.fractions[index]; for (let i = -5; i <= 5; i++) { const candidate = [...best.fractions]; candidate[index] = clamp(center + i * step, 0, available); const value = objective(candidate); if (value > best.value) best = { fractions: candidate, value }; } }
+      return { ...best, free };
     }
-    let best = { f1: 0, f2: 0, objective: objective(0, 0) };
-    const n = 64;
-    for (let i = 0; i <= n; i++) for (let j = 0; j <= n - i; j++) {
-      const f1 = i / n, f2 = j / n, v = objective(f1, f2);
-      if (v > best.objective) best = { f1, f2, objective: v };
-    }
-    let step = 1 / n;
-    for (let k = 0; k < 8; k++) {
-      const center = { f1: best.f1, f2: best.f2 }; step /= 5;
-      for (let i = -5; i <= 5; i++) for (let j = -5; j <= 5; j++) {
-        const f1 = clamp(center.f1 + i * step, 0, 1), f2 = clamp(center.f2 + j * step, 0, 1);
-        if (f1 + f2 > 1 + 1e-12) continue;
-        const v = objective(f1, f2); if (v > best.objective) best = { f1, f2, objective: v };
+    if (free.length > 1) {
+      const steps = nEvents === 3 ? 36 : 64;
+      function enumerate(level, remaining, candidate) {
+        if (level === free.length) { const value = objective(candidate); if (value > best.value) best = { fractions: [...candidate], value }; return; }
+        const index = free[level];
+        for (let i = 0; i <= remaining; i++) { candidate[index] = i / steps; enumerate(level + 1, remaining - i, candidate); }
+      }
+      enumerate(0, steps, [...fractions]);
+      let step = 1 / steps;
+      for (let k = 0; k < 8; k++) {
+        step /= 4; const center = [...best.fractions];
+        function refine(level, candidate) {
+          if (level === free.length) { const value = objective(candidate); if (value > best.value) best = { fractions: [...candidate], value }; return; }
+          const index = free[level];
+          for (let i = -4; i <= 4; i++) { candidate[index] = clamp(center[index] + i * step, 0, 1); refine(level + 1, candidate); }
+        }
+        refine(0, [...center]);
       }
     }
-    return best;
+    return { ...best, free };
   }
 
   function cardInput(label, key, value, options = {}) {
@@ -78,23 +88,24 @@
     return `<label class="field">${label}<span class="input-with-prefix">${prefix ? `<span>${prefix}</span>` : ''}<input type="number" inputmode="decimal" min="${min}" max="${max}" step="${step}" value="${escapeHtml(value)}" data-key="${key}" placeholder="${placeholder}" ${prefix ? 'style="padding-left:19px"' : ''}>${suffix ? `<i class="input-suffix">${suffix}</i>` : ''}</span></label>`;
   }
   function eventFields(p, which, title) {
-    const num = which === 1 ? '1' : '2';
-    const market = p[`market${num}`] || (which === 1 ? 'Mumbai Indians vs Chennai Super Kings' : 'RCB vs Kolkata Knight Riders');
-    const selection = p[`selection${num}`] || (which === 1 ? 'Mumbai Indians win' : 'RCB win');
-    return `<div class="event-block"><div class="event-head"><span class="event-num">${num}</span><b>${title}</b><small>Independent binary event</small></div><div class="field-grid">${cardInput('Decimal odds', `odds${num}`, getP(p, `odds${num}`, 2, 1.01, 100), { min: 1.01, max: 100, step: .01 })}${cardInput('Your probability', `prob${num}`, getP(p, `prob${num}`, 70, 0, 100), { min: 0, max: 100, step: .1, suffix: '%' })}<label class="field">Bet selection<input type="text" data-key="selection${num}" value="${escapeHtml(selection)}" maxlength="50"></label></div><div class="event-subline"><span class="match-dot"></span><input type="text" data-key="market${num}" value="${escapeHtml(market)}" maxlength="70" aria-label="Match name"></div></div>`;
+    const num = String(which);
+    const selections = { 1: 'Mumbai Indians win', 2: 'RCB win', 3: 'Sunrisers Hyderabad win' };
+    const selection = p[`selection${num}`] || selections[which] || `Event ${num} win`;
+    return `<div class="event-block"><div class="event-head"><span class="event-num">${num}</span><b>${title}</b><small>Independent binary event</small></div><div class="field-grid">${cardInput('Decimal odds', `odds${num}`, getP(p, `odds${num}`, 2, 1.01, 100), { min: 1.01, max: 100, step: .01 })}${cardInput('Your probability', `prob${num}`, getP(p, `prob${num}`, 60, 0, 100), { min: 0, max: 100, step: .1, suffix: '%' })}<label class="field">Bet selection<input type="text" data-key="selection${num}" value="${escapeHtml(selection)}" maxlength="50"></label></div></div>`;
   }
   function renderCard(p, i) {
-    const isSingle = p.kind === 'single';
-    const label = p.name || (isSingle ? 'Single event' : 'Two-event portfolio');
-    const header = `<div class="card-header"><div class="card-title-left"><span class="card-index">${String(i + 1).padStart(2, '0')}</span><span class="card-name">${escapeHtml(label)}</span><span class="type-badge ${isSingle ? '' : 'double'}">${isSingle ? 'SINGLE EVENT' : 'TWO EVENTS'}</span></div><div class="card-tools"><button class="icon-button recalc" title="Recalculate this example" aria-label="Recalculate ${escapeHtml(label)}">↻</button><button class="icon-button duplicate" title="Duplicate this example" aria-label="Duplicate ${escapeHtml(label)}">▢</button><button class="icon-button delete" title="Delete this example" aria-label="Delete ${escapeHtml(label)}">×</button></div></div>`;
+    const isSingle = p.kind === 'single', nEvents = p.kind === 'triple' ? 3 : 2;
+    const label = p.name || (isSingle ? 'Single event' : p.kind === 'triple' ? 'Three-event portfolio' : 'Two-event portfolio');
+    const header = `<div class="card-header"><div class="card-title-left"><span class="card-index">${String(i + 1).padStart(2, '0')}</span><span class="card-name">${escapeHtml(label)}</span><span class="type-badge ${isSingle ? '' : 'double'}">${isSingle ? 'SINGLE EVENT' : `${nEvents} EVENTS`}</span></div><div class="card-tools"><button class="icon-button recalc" title="Recalculate this example" aria-label="Recalculate ${escapeHtml(label)}">↻</button><button class="icon-button duplicate" title="Duplicate this example" aria-label="Duplicate ${escapeHtml(label)}">▢</button><button class="icon-button delete" title="Delete this example" aria-label="Delete ${escapeHtml(label)}">×</button></div></div>`;
     const bankroll = cardInput('Starting bankroll', 'bankroll', getP(p, 'bankroll', 100000, 1, 1e12), { min: 1, max: 1e12, step: 1000, prefix: '₹' });
     let inputs;
     if (isSingle) {
-      inputs = `<div class="card-context"><span class="match-chip"><i></i>${escapeHtml(p.market || 'Cricket match')}</span><span>Hold to settlement · binary result</span></div><div class="event-block single-event-block"><div class="event-head"><span class="event-num">1</span><b>Match outcome</b><small>One win / loss</small></div><div class="field-grid single-fields">${cardInput('Decimal odds', 'odds', getP(p, 'odds', 2, 1.01, 100), { min: 1.01, max: 100, step: .01 })}${cardInput('Your probability', 'prob', getP(p, 'prob', 55, 0, 100), { min: 0, max: 100, step: .1, suffix: '%' })}<label class="field">Bet selection<input type="text" data-key="selection" value="${escapeHtml(p.selection || 'Team win')}" maxlength="50"></label>${bankroll}</div><div class="event-subline"><span class="match-dot"></span><input type="text" data-key="market" value="${escapeHtml(p.market || 'Cricket match')}" maxlength="70" aria-label="Match name"></div></div>`;
+      inputs = `<div class="card-context"><span>Hold to settlement · binary result</span></div><div class="event-block single-event-block"><div class="event-head"><span class="event-num">1</span><b>Match outcome</b><small>One win / loss</small></div><div class="field-grid single-fields">${cardInput('Decimal odds', 'odds', getP(p, 'odds', 2, 1.01, 100), { min: 1.01, max: 100, step: .01 })}${cardInput('Your probability', 'prob', getP(p, 'prob', 55, 0, 100), { min: 0, max: 100, step: .1, suffix: '%' })}<label class="field">Bet selection<input type="text" data-key="selection" value="${escapeHtml(p.selection || 'Team win')}" maxlength="50"></label>${bankroll}</div></div>`;
     } else {
       const mode = p.mode || 'parallel';
-      const modeText = mode === 'parallel' ? 'Choose both stakes together from the same starting bankroll.' : mode === 'staggered' ? 'Event 1 is already open. Size event 2 while event 1 is still unsettled.' : 'Event 1 is settled. Size event 2 from the updated bankroll.';
-      inputs = `<div class="card-context"><span class="match-chip"><i></i>Two-event example</span><span>Assumption: independent outcomes</span></div><div class="double-fields">${eventFields(p, 1, 'Event one')}${eventFields(p, 2, 'Event two')}</div><div class="timing-row"><label class="timing-control">Entry timing<select data-key="mode"><option value="parallel" ${mode === 'parallel' ? 'selected' : ''}>Parallel · both open</option><option value="staggered" ${mode === 'staggered' ? 'selected' : ''}>Staggered · first still open</option><option value="sequential" ${mode === 'sequential' ? 'selected' : ''}>Sequential · first settled</option></select></label>${bankroll}${mode === 'staggered' ? `<label class="timing-control fixed-stake">Accepted event 1 stake <span class="input-with-prefix"><input type="number" min="0" max="100" step="0.1" value="${getP(p, 'fixed1', 40, 0, 100)}" data-key="fixed1"><i class="input-suffix">%</i></span></label>` : ''}${mode === 'sequential' ? `<label class="timing-control fixed-stake">Settled event 1 outcome<select data-key="settled"><option value="win" ${p.settled !== 'loss' ? 'selected' : ''}>Win</option><option value="loss" ${p.settled === 'loss' ? 'selected' : ''}>Loss</option></select></label><label class="timing-control fixed-stake">Accepted event 1 stake <span class="input-with-prefix"><input type="number" min="0" max="100" step="0.1" value="${getP(p, 'fixed1', 40, 0, 100)}" data-key="fixed1"><i class="input-suffix">%</i></span></label>` : ''}<div class="mode-helper">${modeText}</div></div>`;
+      const modeText = mode === 'parallel' ? `Optimize all ${nEvents} stakes together from the same starting bankroll.` : mode === 'staggered' ? `Event 1 is already open. Optimize the remaining ${nEvents - 1} stakes while it is unsettled.` : `Event 1 is settled. Optimize the remaining ${nEvents - 1} stakes from updated cash.`;
+      const eventsHtml = Array.from({length:nEvents}, (_, idx) => eventFields(p, idx + 1, `Event ${idx + 1}`)).join('');
+      inputs = `<div class="card-context"><span>Independent binary outcomes · one shared bankroll</span></div><div class="double-fields">${eventsHtml}</div><div class="timing-row"><label class="timing-control">Entry timing<select data-key="mode"><option value="parallel" ${mode === 'parallel' ? 'selected' : ''}>Parallel · all open</option><option value="staggered" ${mode === 'staggered' ? 'selected' : ''}>Staggered · first still open</option><option value="sequential" ${mode === 'sequential' ? 'selected' : ''}>Sequential · first settled</option></select></label>${bankroll}${mode === 'staggered' || mode === 'sequential' ? `<label class="timing-control fixed-stake">Event 1 accepted stake <span class="input-with-prefix"><input type="number" min="0" max="100" step="0.1" value="${getP(p, 'fixed1', nEvents === 3 ? 20 : 40, 0, 100)}" data-key="fixed1"><i class="input-suffix">%</i></span></label>` : ''}${mode === 'sequential' ? `<label class="timing-control fixed-stake">Settled event 1 outcome<select data-key="settled"><option value="win" ${p.settled !== 'loss' ? 'selected' : ''}>Win</option><option value="loss" ${p.settled === 'loss' ? 'selected' : ''}>Loss</option></select></label>` : ''}<div class="mode-helper">${modeText}</div></div>`;
     }
     return `<article class="portfolio-card" data-id="${escapeHtml(p.id)}">${header}<div class="card-body"><div class="card-inputs">${inputs}</div><div class="result-panel ${isSingle ? 'single-result' : ''}" data-result></div></div></article>`;
   }
@@ -105,41 +116,33 @@
     $('#dismiss-note').closest('.workspace-note').classList.toggle('hidden', !!state.noteDismissed);
   }
 
-  function outcomeGrid(p1, p2, f1, f2, d1, d2, bank) {
-    return [
-      { name: 'WIN / WIN', prob: p1 * p2, win1: true, win2: true },
-      { name: 'WIN / LOSS', prob: p1 * (1 - p2), win1: true, win2: false },
-      { name: 'LOSS / WIN', prob: (1 - p1) * p2, win1: false, win2: true },
-      { name: 'LOSS / LOSS', prob: (1 - p1) * (1 - p2), win1: false, win2: false }
-    ].map(s => ({ ...s, wealth: bank * stateWealth(f1, f2, d1, d2, s.win1, s.win2) }));
-  }
   function singleResult(p) {
     const bank = getP(p, 'bankroll', 100000, 1, 1e12), d = getP(p, 'odds', 2, 1.01, 100), prob = getP(p, 'prob', 55, 0, 100) / 100;
     const f = singleKelly(prob, d), stake = bank * f, edge = prob * d - 1, growth = logGrowth(prob, d, f);
     return `<div class="result-kicker">KELLY RECOMMENDATION</div><div class="result-number">${pct(f)} <span>OF BANKROLL</span></div><div class="result-caption">${money(stake)} suggested stake</div><div class="result-divider"></div><div class="result-stat-row"><span>Expected return on stake</span><b>${pct(edge)}</b></div><div class="result-stat-row"><span>Expected log growth / bet</span><b>${growth.toFixed(4)}</b></div><div class="result-stat-row"><span>Break-even probability</span><b>${pct(1 / d)}</b></div><div class="result-foot">${f > 0 ? 'Positive estimated edge. Full Kelly uses your probability as given.' : 'No positive edge at these inputs. Kelly recommends no bet.'}</div>`;
   }
   function doubleResult(p) {
-    const bank = getP(p, 'bankroll', 100000, 1, 1e12), d1 = getP(p, 'odds1', 2, 1.01, 100), d2 = getP(p, 'odds2', 2, 1.01, 100), p1 = getP(p, 'prob1', 70, 0, 100) / 100, p2 = getP(p, 'prob2', 70, 0, 100) / 100;
-    const mode = p.mode || 'parallel';
+    const n = p.kind === 'triple' ? 3 : 2;
+    const bank = getP(p, 'bankroll', 100000, 1, 1e12), events = Array.from({length:n}, (_, i) => ({ d:getP(p, `odds${i+1}`, 2, 1.01, 100), p:getP(p, `prob${i+1}`, 60, 0, 100) / 100, selection:p[`selection${i+1}`] || `Event ${i+1}` }));
+    const mode = p.mode || 'parallel', fixed1 = getP(p, 'fixed1', n === 3 ? 20 : 40, 0, 100) / 100, names = events.map(e => e.selection);
+    const buildStates = (subset, fractions, startingBank) => Array.from({length:1 << subset.length}, (_, mask) => {
+      let prob = 1;
+      for (let i=0;i<subset.length;i++) prob *= (mask & (1<<i)) ? subset[i].p : 1-subset[i].p;
+      return { mask, prob, wealth:startingBank * wealthForState(subset, fractions, mask), name:Array.from({length:subset.length}, (_,i)=>(mask&(1<<i))?'W':'L').join(' / ') };
+    });
+    const stateTiles = states => `<div class="state-mini-grid event-states">${states.map(s => `<div class="state-mini ${s.mask === 0 ? 'loss' : ''}"><span>${s.name} · ${pct(s.prob, 0)}</span><b>${money(s.wealth)}</b></div>`).join('')}</div>`;
+    const fractionsText = fractions => fractions.map(pct).join(' <span>+</span> ');
+    const stakesText = (subset, fractions, startingBank) => subset.map((e,i)=>`${money(startingBank*fractions[i])} · ${escapeHtml(e.selection)}`).join(' <span class="stake-separator">/</span> ');
     if (mode === 'sequential') {
-      const f1 = getP(p, 'fixed1', 40, 0, 100) / 100, win = p.settled !== 'loss';
-      const updated = bank * (win ? 1 + f1 * (d1 - 1) : 1 - f1), f2 = singleKelly(p2, d2), stake = updated * f2;
-      const edge = p2 * d2 - 1, growth = logGrowth(p2, d2, f2);
-      return `<div class="result-kicker">NEXT BET · AFTER SETTLEMENT</div><div class="result-number">${pct(f2)} <span>OF UPDATED CASH</span></div><div class="result-caption">${money(stake)} event 2 stake · bankroll now ${money(updated)}</div><div class="result-divider"></div><div class="result-stat-row"><span>Event 1 result</span><b>${win ? 'WIN' : 'LOSS'}</b></div><div class="result-stat-row"><span>Event 1 stake</span><b>${pct(f1)} of start</b></div><div class="result-stat-row"><span>Event 2 expected return</span><b>${pct(edge)}</b></div><div class="result-foot">After settlement, event 2 is the familiar single-event Kelly problem. Event 1's probability no longer sizes the next bet.</div>`;
+      const won = p.settled !== 'loss', updatedBank = bank * (won ? 1 + fixed1 * (events[0].d - 1) : 1 - fixed1), remaining = events.slice(1), optimized = optimizePortfolio(remaining), fractions = optimized.fractions;
+      const states = buildStates(remaining, fractions, updatedBank), total = fractions.reduce((a,b)=>a+b,0), objective = states.reduce((sum,s)=>sum+(s.prob>0?s.prob*Math.log(s.wealth/updatedBank):0),0);
+      return `<div class="result-kicker">NEXT PORTFOLIO · AFTER EVENT 1</div><div class="result-number multi-result">${fractionsText(fractions)}</div><div class="result-caption multi-caption">Fractions of updated cash · ${stakesText(remaining, fractions, updatedBank)} · cash now ${money(updatedBank)}</div><div class="result-divider"></div><div class="result-stat-row"><span>Event 1 settled</span><b>${won?'WIN':'LOSS'} · stake ${pct(fixed1)}</b></div><div class="result-stat-row"><span>Remaining bankroll committed</span><b>${pct(total)}</b></div><div class="result-stat-row"><span>Expected log growth</span><b>${objective.toFixed(4)}</b></div>${stateTiles(states)}<div class="result-foot">The settled result updates cash first. Kelly then sizes the remaining ${remaining.length} independent event${remaining.length===1?'':'s'} from that bankroll.</div>`;
     }
-    let f1, f2;
-    if (mode === 'staggered') {
-      f1 = getP(p, 'fixed1', 40, 0, 100) / 100;
-      const optimized = optimizeTwo(p1, d1, p2, d2, f1); f2 = optimized.f2;
-    } else {
-      const optimized = optimizeTwo(p1, d1, p2, d2); f1 = optimized.f1; f2 = optimized.f2;
-    }
-    const states = outcomeGrid(p1, p2, f1, f2, d1, d2, bank);
-    const total = f1 + f2, objective = states.reduce((sum, s) => sum + (s.prob > 0 ? s.prob * Math.log(s.wealth / bank) : 0), 0);
-    const kicker = mode === 'staggered' ? 'OPTIMAL NEW STAKE · EVENT 2' : 'JOINT PORTFOLIO OPTIMUM';
-    const title = mode === 'staggered' ? `${pct(f2)} <span>ADDITIONAL</span>` : `${pct(f1)} <span>+</span> ${pct(f2)}`;
-    const caption = mode === 'staggered' ? `${money(bank * f2)} new stake · event 1 stays open` : `${money(bank * f1)} on event 1 · ${money(bank * f2)} on event 2`;
-    return `<div class="result-kicker">${kicker}</div><div class="result-number">${title}</div><div class="result-caption">${caption}</div><div class="result-divider"></div><div class="result-stat-row"><span>Total bankroll committed</span><b>${pct(total)}</b></div><div class="result-stat-row"><span>Expected log growth</span><b>${objective.toFixed(4)}</b></div><div class="state-mini-grid">${states.map(s => `<div class="state-mini ${s.name === 'LOSS / LOSS' ? 'loss' : ''}"><span>${s.name} · ${pct(s.prob, 0)}</span><b>${money(s.wealth)}</b></div>`).join('')}</div><div class="result-foot">${mode === 'parallel' ? 'One vector of stakes maximizes expected log wealth across all four joint outcomes.' : 'The first position is already committed; the solver sizes only the new stake.'}</div>`;
+    const fixed = new Array(n).fill(null); if (mode === 'staggered') fixed[0] = fixed1;
+    const optimized = optimizePortfolio(events, fixed), fractions = optimized.fractions, states = buildStates(events, fractions, bank), total = fractions.reduce((a,b)=>a+b,0), objective = states.reduce((sum,s)=>sum+(s.prob>0?s.prob*Math.log(s.wealth/bank):0),0);
+    const shown = mode === 'staggered' ? fractions.slice(1) : fractions;
+    const describedEvents = mode === 'staggered' ? events.slice(1) : events;
+    return `<div class="result-kicker">${mode === 'staggered' ? 'NEW STAKES · FIRST BET STILL OPEN' : 'JOINT PORTFOLIO OPTIMUM'}</div><div class="result-number multi-result">${fractionsText(shown)}</div><div class="result-caption multi-caption">Fractions of starting cash · ${stakesText(describedEvents, shown, bank)}</div><div class="result-divider"></div><div class="result-stat-row"><span>Total bankroll committed</span><b>${pct(total)}</b></div><div class="result-stat-row"><span>Expected log growth</span><b>${objective.toFixed(4)}</b></div>${stateTiles(states)}<div class="result-foot">${mode === 'parallel' ? `One stake vector maximizes expected log wealth across ${states.length} independent joint outcomes.` : 'The first position stays open; the optimizer sizes the remaining bets against its unsettled exposure.'}</div>`;
   }
   function updateCardResult(p, target) {
     if (!target) target = $(`.portfolio-card[data-id="${CSS.escape(p.id)}"] [data-result]`);
@@ -151,7 +154,11 @@
     const input = e.target.closest('[data-key]'); if (!input) return;
     const cardEl = input.closest('.portfolio-card'), p = findCard(input); if (!p) return;
     const key = input.dataset.key;
-    if (input.type === 'number') { const raw = input.value === '' ? 0 : Number(input.value); p[key] = Number.isFinite(raw) ? raw : p[key]; }
+    if (input.type === 'number') {
+      const raw = input.value === '' ? 0 : Number(input.value);
+      if (/^prob(?:[123])?$/.test(key)) { const bounded = clamp(Number.isFinite(raw) ? raw : 0, 0, 100); p[key] = bounded; if (input.value !== '' && bounded !== raw) input.value = bounded; }
+      else p[key] = Number.isFinite(raw) ? raw : p[key];
+    }
     else p[key] = input.value;
     save(); updateCardResult(p, $('[data-result]', cardEl));
   });
@@ -173,11 +180,16 @@
   });
 
   $('#add-portfolio').addEventListener('click', () => $('#add-menu').classList.toggle('hidden'));
+  function addPortfolio(kind) {
+    const p = kind === 'single' ? defaultSingle() : kind === 'triple' ? defaultTriple() : defaultDouble();
+    state.portfolios.push(p); $('#add-menu').classList.add('hidden'); save(); renderCards(); toast('Example added');
+    setTimeout(() => $('.portfolio-card:last-child')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 30);
+  }
   $('#add-menu').addEventListener('click', e => {
     const button = e.target.closest('[data-add]'); if (!button) return;
-    const p = button.dataset.add === 'single' ? defaultSingle() : defaultDouble(); state.portfolios.push(p); $('#add-menu').classList.add('hidden'); save(); renderCards(); toast('Example added'); setTimeout(() => $('.portfolio-card:last-child')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 30);
+    addPortfolio(button.dataset.add);
   });
-  $('#add-bottom').addEventListener('click', () => $('#add-portfolio').click());
+  $$('.text-button[data-add-bottom]').forEach(button => button.addEventListener('click', () => addPortfolio(button.dataset.addBottom)));
   document.addEventListener('click', e => { if (!e.target.closest('.add-menu-wrap')) $('#add-menu').classList.add('hidden'); });
   $('#dismiss-note').addEventListener('click', () => { state.noteDismissed = true; save(); renderCards(); });
   $('#reset-workspace').addEventListener('click', () => { state = defaultState(); save(); renderCards(); applySimInputs(); runSimulation(); toast('Workspace restored to examples'); });
@@ -260,7 +272,8 @@
     ctx.fillStyle = '#879492'; ctx.textAlign='center'; ctx.fillText('0',x(0),h-11); ctx.fillText(String(Math.round(s.steps/2)),x(s.steps/2),h-11); ctx.fillText(String(s.steps),x(s.steps),h-11);
     ctx.save(); ctx.translate(12,pad.t+ph/2); ctx.rotate(-Math.PI/2); ctx.fillStyle='#8c9996';ctx.textAlign='center';ctx.fillText('BANKROLL MULTIPLE · LOG SCALE',0,0);ctx.restore();
   }
-  ['sim-bankroll','sim-odds','sim-prob','sim-steps','sim-strategy'].forEach(id => $(`#${id}`).addEventListener('change', () => { const s=simInputs();state.sim={bankroll:s.bankroll,odds:s.odds,prob:s.prob*100,steps:s.steps,strategy:s.strategy};save();runSimulation(); }));
+  $('#sim-prob').addEventListener('input', e => { const input=e.target; if(input.value==='')return; const raw=Number(input.value);if(Number.isFinite(raw)){const bounded=clamp(raw,0,100);if(raw!==bounded)input.value=bounded;} });
+  ['sim-bankroll','sim-odds','sim-prob','sim-steps','sim-strategy'].forEach(id => $(`#${id}`).addEventListener('change', e => { const s=simInputs();$('#sim-bankroll').value=s.bankroll;$('#sim-odds').value=s.odds;$('#sim-prob').value=s.prob*100;$('#sim-steps').value=s.steps;state.sim={bankroll:s.bankroll,odds:s.odds,prob:s.prob*100,steps:s.steps,strategy:s.strategy};save();runSimulation(); }));
   $('#run-simulation').addEventListener('click', () => { runSimulation(); toast('500 paths simulated'); });
   window.addEventListener('resize', drawCurrentChart);
   applySimInputs(); renderCards(); runSimulation();
