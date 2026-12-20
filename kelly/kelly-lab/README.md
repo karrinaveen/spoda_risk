@@ -6,6 +6,15 @@ An interactive, static teaching tool for binary-event Kelly sizing and repeated-
 
 Open `index.html` in a modern browser. The app has no build step or third-party runtime dependencies. Calculator inputs and simulation settings are saved in browser local storage; use **Reset workspace** to restore the starter examples.
 
+## Optimization tests
+
+The pytest suite exercises `engine.js`, the same JavaScript module loaded by the browser. It requires Python with pytest and Node.js:
+
+```bash
+python -m pip install pytest
+python -m pytest kelly/tests
+```
+
 ## Calculator
 
 - Add as many independent examples as you want, with single-event, two-event, and three-event cards.
